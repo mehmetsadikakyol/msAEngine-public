@@ -404,29 +404,31 @@ namespace shaders
 		"attribute vec2 aTextureCoord;\n"  
 		"attribute vec4 aBoneIndices;\n"    
 		"attribute vec4 aBoneWeights;\n"    
-		"varying vec2 vTextureCoord;\n"     
+		"varying vec2 vTextureCoord;\n"
 		"varying vec3 vNormal;\n"
 		"varying vec3 vEyeVector;\n"
-		"void main() {\n"     
-		" mat3 tt = ( (aBoneWeights.x * uQuats[int(aBoneIndices.x + 0.5)]) + \n" 
-		"  (aBoneWeights.y * uQuats[int(aBoneIndices.y + 0.5)]) + \n"  
-		"  (aBoneWeights.z * uQuats[int(aBoneIndices.z + 0.5)]) +  \n"  
-		"  (aBoneWeights.w * uQuats[int(aBoneIndices.w + 0.5)]) );\n" 		
-		" vec3 tt2 = ( (aBoneWeights.x * uPoses[int(aBoneIndices.x + 0.5)]) + \n" 
-		"  (aBoneWeights.y * uPoses[int(aBoneIndices.y + 0.5)]) + \n"  
-		"  (aBoneWeights.z * uPoses[int(aBoneIndices.z + 0.5)]) +  \n"  
-		"  (aBoneWeights.w * uPoses[int(aBoneIndices.w + 0.5)]) );\n" 		
-		"  vec4 pos = aPosition;\n"			
+		"varying vec3 vWorldPos;\n"
+		"void main() {\n"
+		" mat3 tt = ( (aBoneWeights.x * uQuats[int(aBoneIndices.x + 0.5)]) + \n"
+		"  (aBoneWeights.y * uQuats[int(aBoneIndices.y + 0.5)]) + \n"
+		"  (aBoneWeights.z * uQuats[int(aBoneIndices.z + 0.5)]) +  \n"
+		"  (aBoneWeights.w * uQuats[int(aBoneIndices.w + 0.5)]) );\n"
+		" vec3 tt2 = ( (aBoneWeights.x * uPoses[int(aBoneIndices.x + 0.5)]) + \n"
+		"  (aBoneWeights.y * uPoses[int(aBoneIndices.y + 0.5)]) + \n"
+		"  (aBoneWeights.z * uPoses[int(aBoneIndices.z + 0.5)]) +  \n"
+		"  (aBoneWeights.w * uPoses[int(aBoneIndices.w + 0.5)]) );\n"
+		"  vec4 pos = aPosition;\n"
 		"  pos.xyz = tt * pos.xyz + tt2;\n"
-		"  vec4 normal = vec4(aNormal.x, aNormal.y, aNormal.z, 0.0); \n" 
+		"  vec4 normal = vec4(aNormal.x, aNormal.y, aNormal.z, 0.0); \n"
 		"  normal.xyz = normalize(tt * normal.xyz);\n"
 		"  normal = normalize(uMMatrix * normal);\n"
-		"  vec4 posForEye = uMMatrix * pos;\n"		
+		"  vec4 posForEye = uMMatrix * pos;\n"
 		"  vEyeVector = normalize( vec3(posForEye.x - uEyePos.x, posForEye.y - uEyePos.y, posForEye.z - uEyePos.z) );\n"
 		"  gl_Position = uMVPMatrix * pos;\n"
-		"  vTextureCoord = aTextureCoord;\n"  
+		"  vTextureCoord = aTextureCoord;\n"
 		"  vNormal = normal.xyz;\n"
-		"}\n"; 
+		"  vWorldPos = posForEye.xyz;\n"
+		"}\n";
 
 
 		static const char mFragmentShaderSoccerPlayer[] =   
@@ -455,13 +457,15 @@ namespace shaders
 
 
 
-		static const char mFragmentShaderSoccerPlayerDynamic[] =   
+		static const char mFragmentShaderSoccerPlayerDynamic[] =
 #ifndef IS_PC
+			"#extension GL_OES_standard_derivatives : enable\n"
 			"precision mediump float;\n"
-#endif     
-		"varying vec2 vTextureCoord;\n" 
-		"varying vec3 vNormal;\n"  
+#endif
+		"varying vec2 vTextureCoord;\n"
+		"varying vec3 vNormal;\n"
 		"varying vec3 vEyeVector;\n"
+		"varying vec3 vWorldPos;\n"
 		"uniform vec3 uLightDir;\n"
 		"uniform vec3 uShirtColor1;\n"
 		"uniform vec3 uShirtColor2;\n"
@@ -473,8 +477,8 @@ namespace shaders
 		"uniform vec3 uHairColor1;\n"
 		"uniform vec3 uSkinColor1;\n"
 		"uniform vec3 uShoeColor1;\n"
-		"uniform vec3 uShirtType1;\n" 
-		"uniform vec3 uShirtType2;\n" 
+		"uniform vec3 uShirtType1;\n"
+		"uniform vec3 uShirtType2;\n"
 		"uniform vec3 uShortType1;\n"
 		"uniform float uAmbient;\n"
 		"uniform sampler2D sTexture;\n" // detail + extended types
@@ -483,22 +487,38 @@ namespace shaders
 		"uniform sampler2D sTexture4;\n" // parts1
 		"uniform sampler2D sTexture5;\n" // parts2
 		"uniform sampler2D sTexture6;\n" // types
+		"uniform sampler2D sTexture7;\n" // skin normal map
 		"uniform float uScreenFactor;\n"
 		"uniform vec3 uLightColor;\n"
-		"void main() {\n"   
+			// Shared PBR-ish BRDF (Lambertian diffuse energy-conserved by Fresnel + GGX specular). Used for
+			// every material (shirt/short/sock/shoe/skin) with per-material roughness/F0, N always faces the viewer.
+		"vec3 pbrLit(vec3 albedo, vec3 N, vec3 V, vec3 L, vec3 lightColor, float ambient, float roughness, float f0) {\n"
+		"  float nDotV = max(dot(N, V), 0.001);\n"
+		"  float nDotL = max(dot(N, L), 0.0);\n"
+		"  vec3 h = normalize(V + L);\n"
+		"  float nDotH = max(dot(N, h), 0.0);\n"
+		"  float a = roughness * roughness;\n"
+		"  float a2 = a * a;\n"
+		"  float ggxDenom = nDotH * nDotH * (a2 - 1.0) + 1.0;\n"
+		"  float ggxD = a2 / (3.14159265 * ggxDenom * ggxDenom);\n"
+		"  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;\n"
+		"  float geoG = (nDotV / (nDotV * (1.0 - k) + k)) * (nDotL / (nDotL * (1.0 - k) + k));\n"
+		"  float fresnel = f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0);\n"
+		"  float spec = (ggxD * geoG * fresnel) / max(4.0 * nDotV * nDotL, 0.001);\n"
+		"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL + ambient) * lightColor);\n"
+		"  return diffuse + vec3(spec) * lightColor;\n"
+		"}\n"
+		"void main() {\n"
 		"  vec4 textColor = texture2D(sTexture, vTextureCoord);\n"
 		"  float detailColor = textColor.x;\n"
-		"  vec4 parts = texture2D(sTexture4, vTextureCoord);\n" 
-		"  vec4 parts2 = texture2D(sTexture5, vTextureCoord);\n" 
+		"  vec4 parts = texture2D(sTexture4, vTextureCoord);\n"
+		"  vec4 parts2 = texture2D(sTexture5, vTextureCoord);\n"
 		"  vec4 types = texture2D(sTexture6, vTextureCoord);\n"
-		"  vec4 shirtadress = texture2D(sTexture3, vTextureCoord);\n"		
-		"  float shirttypefactor = uShirtType1.x * types.x + uShirtType1.y * types.y + uShirtType1.z * types.z + uShirtType2.x * textColor.y + uShirtType2.y * textColor.z;\n" 
-		"  float shorttypefactor = uShortType1.x * types.x + uShortType1.y * types.y + uShortType1.z * types.z;\n" 
-		"  float socktypefactor = types.x;\n" 
-		//"  float skintexturefactor = max(0.0, 1.0 - parts.x - parts.y - parts.z - parts2.y);\n" 
+		"  vec4 shirtadress = texture2D(sTexture3, vTextureCoord);\n"
+		"  float shirttypefactor = uShirtType1.x * types.x + uShirtType1.y * types.y + uShirtType1.z * types.z + uShirtType2.x * textColor.y + uShirtType2.y * textColor.z;\n"
+		"  float shorttypefactor = uShortType1.x * types.x + uShortType1.y * types.y + uShortType1.z * types.z;\n"
+		"  float socktypefactor = types.x;\n"
 		"  float diffuse = max(dot(vNormal.xyz, -uLightDir), 0.0) * (1.0 - uAmbient) ;\n"
-		"  vec3 r = reflect( uLightDir, vNormal.xyz );\n"
-		"  float specular = pow(max(dot(r, -vEyeVector), 0.0), 2.0) * parts2.x * detailColor * 0.4 +  pow(max(dot(r, -vEyeVector), 0.0), 4.0) * parts2.z * detailColor * 1.0 +  pow(max(dot(r, -vEyeVector), 0.0), 2.0) * parts.x * detailColor * 0.25 + pow(max(dot(r, -vEyeVector), 0.0), 2.0) * parts.y * detailColor * 0.15;\n"	// specular katsayisi deri, ayakkabi ve detail carpimi		
 		"  textColor.xyz = parts.x * (uShirtColor1.xyz * shirttypefactor + uShirtColor2.xyz * (1.0 - shirttypefactor)) * detailColor + (1.0 - parts.x) * textColor.xyz;\n"
 		"  textColor.xyz = parts.y * (uShortColor1.xyz * shorttypefactor + uShortColor2.xyz * (1.0 - shorttypefactor)) * detailColor + (1.0 - parts.y) * textColor.xyz;\n"
 		"  textColor.xyz = parts.z * (uSockColor1.xyz * socktypefactor + uSockColor2.xyz * (1.0 - socktypefactor)) * detailColor  + (1.0 - parts.z) * textColor.xyz;\n"
@@ -508,10 +528,29 @@ namespace shaders
 		"  vec2 lc = vec2(shirtadress.y, shirtadress.z);\n"
 		"  float ll = texture2D(sTexture2, lc.xy ).x * shirtadress.x;\n"
 		"  textColor.xyz = ll * uShirtColor3.xyz * detailColor  + (1.0 - ll) * textColor.xyz;\n"
-		"  gl_FragColor = textColor;\n" 
-		"  gl_FragColor.xyz *= ((diffuse + uAmbient)  * uLightColor.xyz );\n"
-		"  specular *= 0.75;\n"
-		"  gl_FragColor.xyz += (specular * vec3(1.0 , 1.0, 0.8));\n"
+		"  vec3 baseLit = textColor.xyz * ((diffuse + uAmbient) * uLightColor.xyz);\n"
+			// --- Shading normal shared by every material's PBR term (normal mapping disabled for now, uses vNormal directly) ---
+		"  vec3 shadingNormal = normalize(vNormal);\n"
+		"  vec3 viewDir = -vEyeVector;\n"
+		"  if (dot(shadingNormal, viewDir) < 0.0) shadingNormal = -shadingNormal;\n" // mesh renders with culling disabled - make sure it always faces the viewer
+		"  vec3 lightDir = -uLightDir;\n"
+		"  vec3 shirtLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.65, 0.03);\n"
+		"  vec3 shortLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.65, 0.03);\n"
+		"  vec3 sockLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.70, 0.03);\n"
+		"  vec3 shoeLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.35, 0.05);\n"
+			// --- Skin keeps its own subsurface "wrap" diffuse term on top of the shared BRDF ---
+		"  float wrap = 0.4;\n"
+		"  float nDotLWrapped = clamp((dot(shadingNormal, lightDir) + wrap) / (1.0 + wrap), 0.0, 1.0);\n"
+		"  float nDotLSkin = max(dot(shadingNormal, lightDir), 0.0);\n"
+		"  vec3 skinLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.35, 0.028);\n"
+		"  skinLit += textColor.xyz * (nDotLWrapped - nDotLSkin) * uLightColor.xyz;\n" // extra soft wrap-around light skin gets that the shared BRDF's hard N.L cutoff doesn't
+		"  vec3 finalColor = baseLit;\n"
+		"  finalColor = mix(finalColor, shirtLit, parts.x);\n"
+		"  finalColor = mix(finalColor, shortLit, parts.y);\n"
+		"  finalColor = mix(finalColor, sockLit, parts.z);\n"
+		"  finalColor = mix(finalColor, shoeLit, parts2.z);\n"
+		"  finalColor = mix(finalColor, skinLit, parts2.x);\n"
+		"  gl_FragColor = vec4(finalColor, textColor.w);\n"
 		"  gl_FragColor.xyz *= uScreenFactor;\n"
 		"}\n";
 

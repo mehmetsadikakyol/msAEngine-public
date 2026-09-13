@@ -55,8 +55,7 @@ GLuint shaderDB::loadShader(int shaderType, const char* source)
 				char* buf = (char*) malloc(infoLen);
 				if (buf) {
 					glGetShaderInfoLog(shader, infoLen, NULL, buf);
-					//LOGE("Could not compile shader %d:\n%s\n",
-					//        shaderType, buf);
+					printf("Could not compile shader %d:\n%s\n", shaderType, buf);
 					free(buf);
 				}
 				glDeleteShader(shader);
@@ -176,7 +175,7 @@ program* shaderDB::createProgram(const char* vertexSource, const char* fragmentS
 				if (buf) 
 				{
 					glGetProgramInfoLog(programId, bufLength, NULL, buf);
-					//LOGE("Could not link program:\n%s\n", buf);
+					printf("Could not link program:\n%s\n", buf);
 					free(buf);
 				}
 			}
