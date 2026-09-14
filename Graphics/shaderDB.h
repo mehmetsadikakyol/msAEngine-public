@@ -388,8 +388,114 @@ namespace shaders
 		"uniform float uScreenFactor;\n"
 		"uniform vec3 uLightColor;\n"
 		"void main() {\n"     
-		"  gl_FragColor = texture2D(sTexture, vTextureCoord);\n" 
+		"  gl_FragColor = texture2D(sTexture, vTextureCoord);\n"
 		"  gl_FragColor.xyz *= vDiffuse * uScreenFactor * uLightColor.xyz;\n"
+		"}\n";
+
+		// Modern (PBR, no bump map) shading for static menu-scene props (ceiling/picture/staffs/clock) -
+		// separate from mVertexShader/mFragmentShader since those are shared by many other objects across
+		// the whole game and must not change. attrCount 3 (position+normal+texcoord), no tangent data needed.
+		static const char mVertexShaderMenuPropModern[] =
+		"uniform mat4 uMVPMatrix;\n"
+		"uniform mat4 uMMatrix;\n"
+		"uniform vec3 uEyePos;\n"
+		"attribute vec4 aPosition;\n"
+		"attribute vec3 aNormal;\n"
+		"attribute vec2 aTextureCoord;\n"
+		"varying vec2 vTextureCoord;\n"
+		"varying vec3 vNormal;\n"
+		"varying vec3 vEyeVector;\n"
+		"void main() {\n"
+		"  gl_Position = uMVPMatrix * aPosition;\n"
+		"  vTextureCoord = aTextureCoord;\n"
+		"  vec4 normal = vec4(aNormal.x, aNormal.y, aNormal.z, 0.0); \n"
+		"  normal = normalize(uMMatrix * normal);\n"
+		"  vNormal = normal.xyz;\n"
+		"  vec4 pos = uMMatrix * aPosition;\n"
+		"  vEyeVector = normalize( vec3(pos.x - uEyePos.x, pos.y - uEyePos.y, pos.z - uEyePos.z) );\n"
+		"}\n";
+
+		static const char mFragmentShaderMenuPropModern[] =
+#ifndef IS_PC
+			"precision mediump float;\n"
+#endif
+		"varying vec2 vTextureCoord;\n"
+		"varying vec3 vNormal;\n"
+		"varying vec3 vEyeVector;\n"
+		"uniform sampler2D sTexture;\n"
+		"uniform float uScreenFactor;\n"
+		"uniform vec3 uLightColor;\n"
+		"uniform vec3 uLightDir;\n"
+		"uniform float uAmbient;\n"
+			// Same shared PBR-ish BRDF as the player/hair shaders (Fresnel-Schlick + GGX specular, energy-conserving diffuse).
+		"vec3 pbrLit(vec3 albedo, vec3 N, vec3 V, vec3 L, vec3 lightColor, float ambient, float roughness, float f0) {\n"
+		"  float nDotV = max(dot(N, V), 0.001);\n"
+		"  float nDotL = max(dot(N, L), 0.0);\n"
+		"  vec3 h = normalize(V + L);\n"
+		"  float nDotH = max(dot(N, h), 0.0);\n"
+		"  float a = roughness * roughness;\n"
+		"  float a2 = a * a;\n"
+		"  float ggxDenom = nDotH * nDotH * (a2 - 1.0) + 1.0;\n"
+		"  float ggxD = a2 / (3.14159265 * ggxDenom * ggxDenom);\n"
+		"  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;\n"
+		"  float geoG = (nDotV / (nDotV * (1.0 - k) + k)) * (nDotL / (nDotL * (1.0 - k) + k));\n"
+		"  float fresnel = f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0);\n"
+		"  float spec = (ggxD * geoG * fresnel) / max(4.0 * nDotV * nDotL, 0.001);\n"
+		"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL + ambient) * lightColor);\n"
+		"  return diffuse + vec3(spec) * lightColor;\n"
+		"}\n"
+		"void main() {\n"
+		"  vec3 N = normalize(vNormal);\n"
+		"  vec3 V = -vEyeVector;\n"
+		"  if (dot(N, V) < 0.0) N = -N;\n"
+		"  vec3 L = -uLightDir;\n"
+		"  vec4 albedoTex = texture2D(sTexture, vTextureCoord);\n"
+		"  vec3 lit = pbrLit(albedoTex.xyz, N, V, L, uLightColor, uAmbient, 0.55, 0.03);\n"
+		"  gl_FragColor = vec4(lit, albedoTex.w);\n"
+		"  gl_FragColor.xyz *= uScreenFactor;\n"
+		"}\n";
+
+		// Same as mFragmentShaderMenuPropModern but with the old mVertexShaderDoubleLight-style soft fill
+		// light from the opposite side, for staffs (props previously lit with a double-light hack).
+		static const char mFragmentShaderMenuPropModernDoubleLight[] =
+#ifndef IS_PC
+			"precision mediump float;\n"
+#endif
+		"varying vec2 vTextureCoord;\n"
+		"varying vec3 vNormal;\n"
+		"varying vec3 vEyeVector;\n"
+		"uniform sampler2D sTexture;\n"
+		"uniform float uScreenFactor;\n"
+		"uniform vec3 uLightColor;\n"
+		"uniform vec3 uLightDir;\n"
+		"uniform float uAmbient;\n"
+		"vec3 pbrLit(vec3 albedo, vec3 N, vec3 V, vec3 L, vec3 lightColor, float ambient, float roughness, float f0) {\n"
+		"  float nDotV = max(dot(N, V), 0.001);\n"
+		"  float nDotL = max(dot(N, L), 0.0);\n"
+		"  vec3 h = normalize(V + L);\n"
+		"  float nDotH = max(dot(N, h), 0.0);\n"
+		"  float a = roughness * roughness;\n"
+		"  float a2 = a * a;\n"
+		"  float ggxDenom = nDotH * nDotH * (a2 - 1.0) + 1.0;\n"
+		"  float ggxD = a2 / (3.14159265 * ggxDenom * ggxDenom);\n"
+		"  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;\n"
+		"  float geoG = (nDotV / (nDotV * (1.0 - k) + k)) * (nDotL / (nDotL * (1.0 - k) + k));\n"
+		"  float fresnel = f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0);\n"
+		"  float spec = (ggxD * geoG * fresnel) / max(4.0 * nDotV * nDotL, 0.001);\n"
+		"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL + ambient) * lightColor);\n"
+		"  return diffuse + vec3(spec) * lightColor;\n"
+		"}\n"
+		"void main() {\n"
+		"  vec3 N = normalize(vNormal);\n"
+		"  vec3 V = -vEyeVector;\n"
+		"  if (dot(N, V) < 0.0) N = -N;\n"
+		"  vec3 L = -uLightDir;\n"
+		"  vec4 albedoTex = texture2D(sTexture, vTextureCoord);\n"
+		"  vec3 lit = pbrLit(albedoTex.xyz, N, V, L, uLightColor, uAmbient, 0.55, 0.03);\n"
+		"  float fillLight = max(dot(N, uLightDir), 0.0) * 0.4;\n" // soft fill from the opposite side, same role as the old double-light hack
+		"  gl_FragColor.xyz = lit + albedoTex.xyz * fillLight * uLightColor;\n"
+		"  gl_FragColor.w = albedoTex.w;\n"
+		"  gl_FragColor.xyz *= uScreenFactor;\n"
 		"}\n";
 
 
@@ -970,7 +1076,7 @@ namespace shaders
 		//"  gl_FragColor.xyz = vec3(temp, temp, temp);\n"
 		"}\n";
 
-	
+
 
 		static const char mVertexShaderStaticAndDynamicReceiveShadow[] =
 		"uniform mat4 uMVPMatrix;\n"
@@ -1052,14 +1158,14 @@ namespace shaders
 		"  vec3 normalMap = texture2D(sTexture4, vTextureCoord).xyz;\n"
 		"  float specMap = texture2D(sTexture5, vTextureCoord).x;\n"
 		"  vec3 normal = normalize(vec3((normalMap.x - 0.5) * 2.0, (normalMap.z - 0.5) * 2.0, (normalMap.y - 0.5) * 2.0)); \n"
-		"  float diffuse = max(dot(normal.xyz, -uLightDir), 0.0) * (1.0 - uAmbient) + uAmbient;\n"	
-		"  vec3 r = reflect( uLightDir, normal.xyz );\n"		
+		"  float diffuse = max(dot(normal.xyz, -uLightDir), 0.0) * (1.0 - uAmbient) + uAmbient;\n"
+		"  vec3 r = reflect( uLightDir, normal.xyz );\n"
 		"  vec2 stc = vShadowTexCoord.xy / vec2(vShadowTexCoord.w, vShadowTexCoord.w);\n"
 		"  vec2 stc2 = vShadowTexCoord2.xy / vec2(vShadowTexCoord2.w, vShadowTexCoord2.w);\n"
 		"  float vfDepth = texture2D(sTexture2, vec2(stc.x,stc.y)).x;\n"
 		"  vfDepth = min(vfDepth, texture2D(sTexture3, vec2(stc2.x,stc2.y)).x);\n"
 		"  float dif = min(1.0, diffuse * vfDepth + (1.0 - vfDepth) * uAmbient);\n"
-		"  float specular = min(pow(max(dot(r, -vEyeVector), 0.0), 2.0) * vfDepth * specMap, 0.15);\n"		
+		"  float specular = min(pow(max(dot(r, -vEyeVector), 0.0), 2.0) * vfDepth * specMap, 0.15);\n"
 		"  gl_FragColor = texture2D(sTexture, vTextureCoord);\n"
 		"  gl_FragColor.xyz *= dif * uLightColor.xyz;\n"
 		"  gl_FragColor.xyz += (specular * (diffuse) * vec3(1.0 , 1.0, 1.0));\n"
@@ -1086,18 +1192,18 @@ namespace shaders
 		"  vec3 normalMap = texture2D(sTexture3, vTextureCoord).xyz;\n"
 		"  float specMap = texture2D(sTexture4, vTextureCoord).x;\n"
 		"  vec3 normal = normalize(vec3((normalMap.x - 0.5) * 2.0, (normalMap.z - 0.5) * 2.0, (normalMap.y - 0.5) * 2.0)); \n"
-		"  float diffuse = max(dot(normal.xyz, -uLightDir), 0.0) * (1.0 - uAmbient) + uAmbient;\n"	
-		"  vec3 r = reflect( uLightDir, normal.xyz );\n"		
+		"  float diffuse = max(dot(normal.xyz, -uLightDir), 0.0) * (1.0 - uAmbient) + uAmbient;\n"
+		"  vec3 r = reflect( uLightDir, normal.xyz );\n"
 		"  vec2 stc2 = vShadowTexCoord2.xy / vec2(vShadowTexCoord2.w, vShadowTexCoord2.w);\n"
 		"  float vfDepth = texture2D(sTexture2, vec2(stc2.x,stc2.y)).x;\n"
 		"  float dif = min(1.0, diffuse * vfDepth + (1.0 - vfDepth) * uAmbient);\n"
-		"  float specular = min(pow(max(dot(r, -vEyeVector), 0.0), 2.0) * vfDepth * specMap, 0.15);\n"		
+		"  float specular = min(pow(max(dot(r, -vEyeVector), 0.0), 2.0) * vfDepth * specMap, 0.15);\n"
 		"  gl_FragColor = texture2D(sTexture, vTextureCoord);\n"
 		"  gl_FragColor.xyz *= dif * uLightColor.xyz;\n"
 		"  gl_FragColor.xyz += (specular * (diffuse) * vec3(1.0 , 1.0, 1.0));\n"
 		"  gl_FragColor.xyz *=  uScreenFactor;\n"
-		"}\n";		
-		
+		"}\n";
+
 
 	static const char mFragmentShaderCastShadow[] =
 #ifndef IS_PC
@@ -1631,8 +1737,6 @@ namespace shaders
 				"	aBiNormal.x, aBiNormal.y, aBiNormal.z,\n"
 				"	aNormal.x, aNormal.y, aNormal.z);\n"
 				"  gl_Position = uMVPMatrix * aPosition;\n"
-				"  vec4 normal = vec4(aNormal.x, aNormal.y, aNormal.z, 0.0); \n"
-				"  normal = normalize(uMMatrix * normal);\n"
 				"  vec4 pos = uMMatrix * aPosition;\n"
 				"  vEyeVector = normalize( vec3(pos.x - uEyePos.x, pos.y - uEyePos.y, pos.z - uEyePos.z) );\n"
 				"  vTextureCoord = aTextureCoord;\n"
@@ -1683,16 +1787,38 @@ namespace shaders
 			"uniform float uAmbient;\n"
 			"varying mat4 vMMatrix;\n"
 			"varying mat3 vTanMatrix;\n"
+				// Same shared PBR-ish BRDF as the player shader (Fresnel-Schlick + GGX specular, energy-conserving diffuse).
+			"vec3 pbrLit(vec3 albedo, vec3 N, vec3 V, vec3 L, vec3 lightColor, float ambient, float roughness, float f0) {\n"
+			"  float nDotV = max(dot(N, V), 0.001);\n"
+			"  float nDotL = max(dot(N, L), 0.0);\n"
+			"  vec3 h = normalize(V + L);\n"
+			"  float nDotH = max(dot(N, h), 0.0);\n"
+			"  float a = roughness * roughness;\n"
+			"  float a2 = a * a;\n"
+			"  float ggxDenom = nDotH * nDotH * (a2 - 1.0) + 1.0;\n"
+			"  float ggxD = a2 / (3.14159265 * ggxDenom * ggxDenom);\n"
+			"  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;\n"
+			"  float geoG = (nDotV / (nDotV * (1.0 - k) + k)) * (nDotL / (nDotL * (1.0 - k) + k));\n"
+			"  float fresnel = min(f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0), 0.1);\n" // capped - hair diffuse was getting fully eclipsed at grazing angles
+			"  float spec = (ggxD * geoG * fresnel) / max(4.0 * nDotV * nDotL, 0.001);\n"
+			"  spec = min(spec, 0.03);\n" // hair is a single bump-mapped shell - without this cap grazing angles blow the GGX peak out to a hot spot
+			"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL + ambient) * lightColor);\n"
+			"  return diffuse + vec3(spec) * lightColor;\n"
+			"}\n"
 			"void main() {\n"
 			"  vec4 normalMap = texture2D(sTexture2, vTextureCoord);\n"
 			"  vec4 normal = vec4((normalMap.x - 0.5) * 2.0, (normalMap.y - 0.5) * 2.0, (normalMap.z - 0.5) * 2.0, 0.0); \n"
 			"  normal.xyz = normalize( vTanMatrix * normal.xyz);\n"
 			"  normal = normalize(vMMatrix * normal);\n"
-			"  float diffuse = max(dot(normal.xyz, -uLightDir), 0.0);\n"
-			"  diffuse = diffuse * (1.0 - uAmbient) + uAmbient * (normalMap.w * 0.5 + 0.5);\n"
+			"  vec3 N = normal.xyz;\n"
+			"  vec3 V = -vEyeVector;\n"
+			"  if (dot(N, V) < 0.0) N = -N;\n" // hair renders two-sided - keep N facing the viewer
+			"  vec3 L = -uLightDir;\n"
+			"  float aoMask = normalMap.w * 0.5 + 0.5;\n" // artist-authored occlusion/shine mask in the normal map's alpha
 			"  vec4 tColor = texture2D(sTexture, vTextureCoord);\n"
-			"  gl_FragColor = tColor;\n"
-			"  gl_FragColor.xyz *= uColor * diffuse * uLightColor.xyz;\n"
+			"  vec3 albedo = tColor.xyz * uColor;\n"
+			"  vec3 lit = pbrLit(albedo, N, V, L, uLightColor, uAmbient * aoMask, 0.95, 0.003);\n"
+			"  gl_FragColor = vec4(lit, tColor.w);\n"
 			"  gl_FragColor.xyz *= uScreenFactor;\n"
             "}\n";
 
