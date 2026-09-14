@@ -928,12 +928,13 @@ mesh* modelLoader::loadMesh(const char*  fileName)
 			break;
 
 		case TangentArrayChunk:
-			{				
-				int size = fileManager::get32le();	
-				
+			{
+				int size = fileManager::get32le();
+
 				if (size != 0)
-				{				
+				{
 					GLfloat* tangents = new GLfloat[size * 6];
+
 					me->mTangentVertices = new GLfloat[size * 14];
 
 					for (int i = 0; i < size ; i++ )
@@ -945,15 +946,15 @@ mesh* modelLoader::loadMesh(const char*  fileName)
 						{
 							float val =  fileManager::getFloatle();
 							tangents[i * 6 + j] = val;
-							me->mTangentVertices[i * 14 + 8 + j] = val;							
-						}			
+							me->mTangentVertices[i * 14 + 8 + j] = val;
+						}
 					}
-	
+
 					me->mTangents = tangents;
 
 				}
 
-									
+
 
 			}
 			break;

@@ -74,11 +74,11 @@ public:
 	static void clearModelCache();
 
 	static void removeFromCache(model* mdl);
-	
+
 private:
 
 	static model* loadModel(const char* fileName);
-	
+
 	static mesh* loadMesh(const char* fileName);
 
 	static void saveModel(model* mdl, FILE* file);

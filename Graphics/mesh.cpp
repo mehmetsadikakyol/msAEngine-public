@@ -454,7 +454,7 @@ void mesh::createGPUdatas()
 	glBindBuffer(GL_ARRAY_BUFFER, mVertexBufferObject);
 	if (mSkinned)
 	{
-		glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * getNumberOfVertices() * 16, mSkinnedVertices, GL_STATIC_DRAW);			
+		glBufferData(GL_ARRAY_BUFFER, sizeof(GLfloat) * getNumberOfVertices() * 16, mSkinnedVertices, GL_STATIC_DRAW);
 	}
 	else if (mUseTangentSpace)
 	{
@@ -840,7 +840,7 @@ void mesh::setupRender(camera* cam, vec3 lightDir, float ambient, vec3 lightColo
 		glUtil::checkGlError("glVertexAttribPointer");
 		glEnableVertexAttribArray(mProgramObject->maNormalHandle);
 		glUtil::checkGlError("glEnableVertexAttribArray");
-		
+
 		glVertexAttribPointer(mProgramObject->maTextureHandle, 2, GL_FLOAT, GL_FALSE, 64, (void*)24 );
 		glUtil::checkGlError("glVertexAttribPointer");
 		glEnableVertexAttribArray(mProgramObject->maTextureHandle);

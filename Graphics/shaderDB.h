@@ -402,12 +402,11 @@ namespace shaders
 		"attribute vec4 aPosition;\n"    
 		"attribute vec3 aNormal;\n" 
 		"attribute vec2 aTextureCoord;\n"  
-		"attribute vec4 aBoneIndices;\n"    
-		"attribute vec4 aBoneWeights;\n"    
+		"attribute vec4 aBoneIndices;\n"
+		"attribute vec4 aBoneWeights;\n"
 		"varying vec2 vTextureCoord;\n"
 		"varying vec3 vNormal;\n"
 		"varying vec3 vEyeVector;\n"
-		"varying vec3 vWorldPos;\n"
 		"void main() {\n"
 		" mat3 tt = ( (aBoneWeights.x * uQuats[int(aBoneIndices.x + 0.5)]) + \n"
 		"  (aBoneWeights.y * uQuats[int(aBoneIndices.y + 0.5)]) + \n"
@@ -427,7 +426,6 @@ namespace shaders
 		"  gl_Position = uMVPMatrix * pos;\n"
 		"  vTextureCoord = aTextureCoord;\n"
 		"  vNormal = normal.xyz;\n"
-		"  vWorldPos = posForEye.xyz;\n"
 		"}\n";
 
 
@@ -459,13 +457,11 @@ namespace shaders
 
 		static const char mFragmentShaderSoccerPlayerDynamic[] =
 #ifndef IS_PC
-			"#extension GL_OES_standard_derivatives : enable\n"
 			"precision mediump float;\n"
 #endif
 		"varying vec2 vTextureCoord;\n"
 		"varying vec3 vNormal;\n"
 		"varying vec3 vEyeVector;\n"
-		"varying vec3 vWorldPos;\n"
 		"uniform vec3 uLightDir;\n"
 		"uniform vec3 uShirtColor1;\n"
 		"uniform vec3 uShirtColor2;\n"
@@ -487,7 +483,6 @@ namespace shaders
 		"uniform sampler2D sTexture4;\n" // parts1
 		"uniform sampler2D sTexture5;\n" // parts2
 		"uniform sampler2D sTexture6;\n" // types
-		"uniform sampler2D sTexture7;\n" // skin normal map
 		"uniform float uScreenFactor;\n"
 		"uniform vec3 uLightColor;\n"
 			// Shared PBR-ish BRDF (Lambertian diffuse energy-conserved by Fresnel + GGX specular). Used for
@@ -529,7 +524,7 @@ namespace shaders
 		"  float ll = texture2D(sTexture2, lc.xy ).x * shirtadress.x;\n"
 		"  textColor.xyz = ll * uShirtColor3.xyz * detailColor  + (1.0 - ll) * textColor.xyz;\n"
 		"  vec3 baseLit = textColor.xyz * ((diffuse + uAmbient) * uLightColor.xyz);\n"
-			// --- Shading normal shared by every material's PBR term (normal mapping disabled for now, uses vNormal directly) ---
+			// --- Shading normal shared by every material's PBR term ---
 		"  vec3 shadingNormal = normalize(vNormal);\n"
 		"  vec3 viewDir = -vEyeVector;\n"
 		"  if (dot(shadingNormal, viewDir) < 0.0) shadingNormal = -shadingNormal;\n" // mesh renders with culling disabled - make sure it always faces the viewer
