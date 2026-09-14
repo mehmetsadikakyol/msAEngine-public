@@ -589,6 +589,7 @@ namespace shaders
 		"uniform sampler2D sTexture4;\n" // parts1
 		"uniform sampler2D sTexture5;\n" // parts2
 		"uniform sampler2D sTexture6;\n" // types
+		"uniform sampler2D sTexture7;\n" // specular map (grayscale, multiplies each material's base f0)
 		"uniform float uScreenFactor;\n"
 		"uniform vec3 uLightColor;\n"
 			// Shared PBR-ish BRDF (Lambertian diffuse energy-conserved by Fresnel + GGX specular). Used for
@@ -635,15 +636,16 @@ namespace shaders
 		"  vec3 viewDir = -vEyeVector;\n"
 		"  if (dot(shadingNormal, viewDir) < 0.0) shadingNormal = -shadingNormal;\n" // mesh renders with culling disabled - make sure it always faces the viewer
 		"  vec3 lightDir = -uLightDir;\n"
-		"  vec3 shirtLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.65, 0.03);\n"
-		"  vec3 shortLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.65, 0.03);\n"
-		"  vec3 sockLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.70, 0.03);\n"
-		"  vec3 shoeLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.35, 0.05);\n"
+		"  float specMap = texture2D(sTexture7, vTextureCoord).x;\n" // per-pixel specular intensity, multiplies each material's base f0 below
+		"  vec3 shirtLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.65, 0.03 * specMap);\n"
+		"  vec3 shortLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.65, 0.03 * specMap);\n"
+		"  vec3 sockLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.70, 0.03 * specMap);\n"
+		"  vec3 shoeLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.35, 0.05 * specMap);\n"
 			// --- Skin keeps its own subsurface "wrap" diffuse term on top of the shared BRDF ---
 		"  float wrap = 0.4;\n"
 		"  float nDotLWrapped = clamp((dot(shadingNormal, lightDir) + wrap) / (1.0 + wrap), 0.0, 1.0);\n"
 		"  float nDotLSkin = max(dot(shadingNormal, lightDir), 0.0);\n"
-		"  vec3 skinLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.35, 0.028);\n"
+		"  vec3 skinLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.35, 0.028 * specMap);\n"
 		"  skinLit += textColor.xyz * (nDotLWrapped - nDotLSkin) * uLightColor.xyz;\n" // extra soft wrap-around light skin gets that the shared BRDF's hard N.L cutoff doesn't
 		"  vec3 finalColor = baseLit;\n"
 		"  finalColor = mix(finalColor, shirtLit, parts.x);\n"
@@ -1799,7 +1801,7 @@ namespace shaders
 			"  float ggxD = a2 / (3.14159265 * ggxDenom * ggxDenom);\n"
 			"  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;\n"
 			"  float geoG = (nDotV / (nDotV * (1.0 - k) + k)) * (nDotL / (nDotL * (1.0 - k) + k));\n"
-			"  float fresnel = min(f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0), 0.1);\n" // capped - hair diffuse was getting fully eclipsed at grazing angles
+			"  float fresnel = clamp(f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0), 0.0, 0.1);\n" // capped - hair diffuse was getting fully eclipsed at grazing angles
 			"  float spec = (ggxD * geoG * fresnel) / max(4.0 * nDotV * nDotL, 0.001);\n"
 			"  spec = min(spec, 0.03);\n" // hair is a single bump-mapped shell - without this cap grazing angles blow the GGX peak out to a hot spot
 			"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL + ambient) * lightColor);\n"
