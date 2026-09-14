@@ -1819,7 +1819,7 @@ namespace shaders
 			"  float aoMask = normalMap.w * 0.5 + 0.5;\n" // artist-authored occlusion/shine mask in the normal map's alpha
 			"  vec4 tColor = texture2D(sTexture, vTextureCoord);\n"
 			"  vec3 albedo = tColor.xyz * uColor;\n"
-			"  vec3 lit = pbrLit(albedo, N, V, L, uLightColor, uAmbient * aoMask, 0.95, 0.003);\n"
+			"  vec3 lit = pbrLit(albedo, N, V, L, uLightColor, uAmbient * aoMask * 1.5, 0.95, 0.003);\n"
 			"  gl_FragColor = vec4(lit, tColor.w);\n"
 			"  gl_FragColor.xyz *= uScreenFactor;\n"
             "}\n";
