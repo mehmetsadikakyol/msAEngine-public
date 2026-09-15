@@ -706,19 +706,38 @@ namespace shaders
 		"uniform vec3 uLightColor;\n"
 		"uniform vec3 uHairColor1;\n"
 		"uniform vec3 uSkinColor1;\n"
-		"void main() {\n"   
+			// Same shared PBR-ish BRDF as the (UserPlayer/GoalKeeper/MultiPlayer) dynamic player shader -
+			// this one has no per-part (shirt/short/sock) recoloring, so one generic material is used for
+			// the whole body, with the existing sTexture alpha channel (previously a crude spec mask)
+			// modulating f0 the same way sTexture7 does on the dynamic shader.
+		"vec3 pbrLit(vec3 albedo, vec3 N, vec3 V, vec3 L, vec3 lightColor, float ambient, float roughness, float f0) {\n"
+		"  float nDotV = max(dot(N, V), 0.001);\n"
+		"  float nDotL = max(dot(N, L), 0.0);\n"
+		"  vec3 h = normalize(V + L);\n"
+		"  float nDotH = max(dot(N, h), 0.0);\n"
+		"  float a = roughness * roughness;\n"
+		"  float a2 = a * a;\n"
+		"  float ggxDenom = nDotH * nDotH * (a2 - 1.0) + 1.0;\n"
+		"  float ggxD = a2 / (3.14159265 * ggxDenom * ggxDenom);\n"
+		"  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;\n"
+		"  float geoG = (nDotV / (nDotV * (1.0 - k) + k)) * (nDotL / (nDotL * (1.0 - k) + k));\n"
+		"  float fresnel = f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0);\n"
+		"  float spec = (ggxD * geoG * fresnel) / max(4.0 * nDotV * nDotL, 0.001);\n"
+		"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL + ambient) * lightColor);\n"
+		"  return diffuse + vec3(spec) * lightColor;\n"
+		"}\n"
+		"void main() {\n"
 		"  vec4 textColor = texture2D(sTexture, vTextureCoord);\n"
-		"  vec4 parts2 = texture2D(sTexture2, vTextureCoord);\n" 
+		"  vec4 parts2 = texture2D(sTexture2, vTextureCoord);\n"
 		"  float detailColor = textColor.x;\n"
 		"  textColor.xyz = parts2.y * uHairColor1.xyz * detailColor  + (1.0 - parts2.y) * textColor.xyz;\n"
-		"  textColor.xyz = parts2.x * uSkinColor1.xyz * textColor.xyz  + (1.0 - parts2.x) * textColor.xyz;\n"		
-		"  float diffuse = max(dot(vNormal.xyz, -uLightDir), 0.0) * (1.0 - uAmbient) ;\n"
-		"  vec3 r = reflect( uLightDir, vNormal.xyz );\n"
-		"  float specular = pow(max(dot(r, -vEyeVector), 0.0), 2.0) * textColor.w * 0.4;\n"	// specular katsayisi deri, ayakkabi ve detail carpimi		
-		"  gl_FragColor = textColor;\n" 
-		"  gl_FragColor.xyz *= ((diffuse + uAmbient)  * uLightColor.xyz );\n"
-		"  specular *= 0.75;\n"
-		"  gl_FragColor.xyz += (specular * vec3(1.0 , 1.0, 0.8));\n"
+		"  textColor.xyz = parts2.x * uSkinColor1.xyz * textColor.xyz  + (1.0 - parts2.x) * textColor.xyz;\n"
+		"  vec3 N = normalize(vNormal);\n"
+		"  vec3 V = -vEyeVector;\n"
+		"  if (dot(N, V) < 0.0) N = -N;\n" // mesh renders with culling disabled - keep N facing the viewer
+		"  vec3 L = -uLightDir;\n"
+		"  vec3 lit = pbrLit(textColor.xyz, N, V, L, uLightColor, uAmbient, 0.55, 0.05 * textColor.w);\n"
+		"  gl_FragColor = vec4(lit, textColor.w);\n"
 		"  gl_FragColor.xyz *= uScreenFactor;\n"
 		"}\n";
 
