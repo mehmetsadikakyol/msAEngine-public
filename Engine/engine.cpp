@@ -44,6 +44,7 @@ engine::engine()
 #endif
 	mInitStatus = false;
 	mInitImageRendered = false;
+	mInitImageElapsedTime = 0.0f;
 	mPaused = false;
 
 	renderCountOfInitialImage = 0;
@@ -121,15 +122,16 @@ void engine::step()
 	{
 		if (mInitStatus)
 		{
-			if (!mInitImageRendered || renderCountOfInitialImage < INITIALLOADINGIMAGERENDERCOUNT)
-			{ 
-			
+			if (!mInitImageRendered || renderCountOfInitialImage < INITIALLOADINGIMAGERENDERCOUNT || mInitImageElapsedTime < 3.0f)
+			{
+
 				mRenderer->newFrame();
 				mRenderer->renderFrame();
 				mGame->renderInitImage(false);
 				mInitImageRendered = true;
 				renderCountOfInitialImage ++;
-				
+				mInitImageElapsedTime += mRenderer->mDeltaTime;
+
 			}
 			else
 			{
@@ -277,6 +279,7 @@ void engine::restoreGPUdatas()
 		//if (renderCountOfInitialImage == 5)
 		{
 			renderCountOfInitialImage = 0;
+			mInitImageElapsedTime = 0.0f;
 			LOGE("restore gpu started");
 			
 

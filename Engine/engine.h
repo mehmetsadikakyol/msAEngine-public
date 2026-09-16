@@ -60,6 +60,7 @@ private:
 
 	bool mInitStatus;
 	bool mInitImageRendered;
+	float mInitImageElapsedTime;
 
 
 
