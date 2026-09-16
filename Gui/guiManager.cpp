@@ -332,9 +332,15 @@ bool guiManager::onTouchDown(touchManager* tm)
 		if (comp->mVisible && comp->mEnabled && (!mPaused || comp->mEnabledOnPause))
 		{
 			float u,v;
-			if (isOnComponent(tm->mTouchPointX, tm->mTouchPointY, comp, &u, &v))			
+			if (isOnComponent(tm->mTouchPointX, tm->mTouchPointY, comp, &u, &v))
 			{
-				
+				// already being dragged by a different finger (e.g. a palm/second-finger graze landing on
+				// the same component mid-drag) - ignore this touch-down instead of hijacking mPid away from
+				// the finger that's actually driving the drag, which was snapping the shot power bar to its
+				// floor value when a stray contact landed low on the bar while dragging to the top
+				if (comp->mPressed && comp->mPid != tm->mPid)
+					continue;
+
 				ret = true;
 				if (comp->mComponentType == baseComponent::TapButton)
 				{
