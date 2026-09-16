@@ -502,6 +502,72 @@ namespace shaders
 		"  gl_FragColor.xyz *= uScreenFactor;\n"
 		"}\n";
 
+		// Modern (PBR, no bump map) shading for the football itself - own dedicated program/uEyePos
+		// (rendered during gameplay, a different context from the menu-scene props above), attrCount 3
+		// (position+normal+texcoord).
+		static const char mVertexShaderBallModern[] =
+		"uniform mat4 uMVPMatrix;\n"
+		"uniform mat4 uMMatrix;\n"
+		"uniform vec3 uEyePos;\n"
+		"attribute vec4 aPosition;\n"
+		"attribute vec3 aNormal;\n"
+		"attribute vec2 aTextureCoord;\n"
+		"varying vec2 vTextureCoord;\n"
+		"varying vec3 vNormal;\n"
+		"varying vec3 vEyeVector;\n"
+		"void main() {\n"
+		"  gl_Position = uMVPMatrix * aPosition;\n"
+		"  vTextureCoord = aTextureCoord;\n"
+		"  vec4 normal = vec4(normalize(aPosition.xyz), 0.0); \n" // the ball is a sphere centered at its own local origin, so the outward normal is just the normalized local position - the mesh's own aNormal data is unreliable (same class of bug as the hair model), so we ignore it entirely
+		"  normal = normalize(uMMatrix * normal);\n"
+		"  vNormal = normal.xyz;\n"
+		"  vec4 pos = uMMatrix * aPosition;\n"
+		"  vEyeVector = normalize( vec3(pos.x - uEyePos.x, pos.y - uEyePos.y, pos.z - uEyePos.z) );\n"
+		"}\n";
+
+		static const char mFragmentShaderBallModern[] =
+#ifndef IS_PC
+			"precision mediump float;\n"
+#endif
+		"varying vec2 vTextureCoord;\n"
+		"varying vec3 vNormal;\n"
+		"varying vec3 vEyeVector;\n"
+		"uniform sampler2D sTexture;\n"
+		"uniform float uScreenFactor;\n"
+		"uniform vec3 uLightColor;\n"
+		"uniform vec3 uLightDir;\n"
+		"uniform float uAmbient;\n"
+			// Same shared PBR-ish BRDF as the other modernized shaders (Fresnel-Schlick + GGX specular, energy-conserving diffuse).
+		"vec3 pbrLit(vec3 albedo, vec3 N, vec3 V, vec3 L, vec3 lightColor, float ambient, float roughness, float f0) {\n"
+		"  float nDotV = max(dot(N, V), 0.001);\n"
+		"  float nDotL = max(dot(N, L), 0.0);\n"
+		"  vec3 h = normalize(V + L);\n"
+		"  float nDotH = max(dot(N, h), 0.0);\n"
+		"  float a = roughness * roughness;\n"
+		"  float a2 = a * a;\n"
+		"  float ggxDenom = nDotH * nDotH * (a2 - 1.0) + 1.0;\n"
+		"  float ggxD = a2 / (3.14159265 * ggxDenom * ggxDenom);\n"
+		"  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;\n"
+		"  float geoG = (nDotV / (nDotV * (1.0 - k) + k)) * (nDotL / (nDotL * (1.0 - k) + k));\n"
+		"  float fresnel = f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0);\n"
+		"  float spec = (ggxD * geoG * fresnel) / max(4.0 * nDotV * nDotL, 0.001);\n"
+		"  spec = min(spec * 1.4, 1.2);\n" // punch up and allow a bright, tight glossy-plastic hotspot
+			// ambient is a floor, not an add: at nDotL=1 this is always 1.0 regardless of ambient, so raising ambient only lifts the shadow side
+		"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL * (1.0 - ambient) + ambient) * lightColor);\n"
+		"  return diffuse + vec3(spec) * lightColor;\n"
+		"}\n"
+		"void main() {\n"
+		"  vec3 N = normalize(vNormal);\n"
+		"  vec3 V = -vEyeVector;\n"
+		"  if (dot(N, V) < 0.0) N = -N;\n"
+		"  vec3 L = -uLightDir;\n"
+		"  vec4 albedoTex = texture2D(sTexture, vTextureCoord);\n"
+			// diffuse's ambient term is now a floor (see pbrLit), so it's safe to push this well above uAmbient without touching the lit side
+		"  vec3 lit = pbrLit(albedoTex.xyz, N, V, L, uLightColor * 0.9, min(uAmbient * 1.5, 0.9), 0.15, 0.08) * 1.05;\n"
+		"  gl_FragColor = vec4(lit, albedoTex.w);\n"
+		"  gl_FragColor.xyz *= uScreenFactor;\n"
+		"}\n";
+
 
 		static const char mVertexShaderSoccerPlayer[] =
 		"uniform mat4 uMVPMatrix;\n" 		
@@ -611,7 +677,8 @@ namespace shaders
 		"  float geoG = (nDotV / (nDotV * (1.0 - k) + k)) * (nDotL / (nDotL * (1.0 - k) + k));\n"
 		"  float fresnel = f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0);\n"
 		"  float spec = (ggxD * geoG * fresnel) / max(4.0 * nDotV * nDotL, 0.001);\n"
-		"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL + ambient) * lightColor);\n"
+			// ambient is a floor, not an add: at nDotL=1 this is always 1.0 regardless of ambient, so raising ambient only lifts the shadow side
+		"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL * (1.0 - ambient) + ambient) * lightColor);\n"
 		"  return diffuse + vec3(spec) * lightColor;\n"
 		"}\n"
 		"void main() {\n"
@@ -624,7 +691,8 @@ namespace shaders
 		"  float shirttypefactor = uShirtType1.x * types.x + uShirtType1.y * types.y + uShirtType1.z * types.z + uShirtType2.x * textColor.y + uShirtType2.y * textColor.z;\n"
 		"  float shorttypefactor = uShortType1.x * types.x + uShortType1.y * types.y + uShortType1.z * types.z;\n"
 		"  float socktypefactor = types.x;\n"
-		"  float diffuse = max(dot(vNormal.xyz, -uLightDir), 0.0) * (1.0 - uAmbient) ;\n"
+		"  float ambientBoost = min(uAmbient * 1.0, 0.9);\n" // diffuse's ambient term is a floor (see pbrLit), so it's safe to push this above uAmbient without touching the lit side
+		"  float diffuse = max(dot(vNormal.xyz, -uLightDir), 0.0) * (1.0 - ambientBoost) ;\n"
 		"  textColor.xyz = parts.x * (uShirtColor1.xyz * shirttypefactor + uShirtColor2.xyz * (1.0 - shirttypefactor)) * detailColor + (1.0 - parts.x) * textColor.xyz;\n"
 		"  textColor.xyz = parts.y * (uShortColor1.xyz * shorttypefactor + uShortColor2.xyz * (1.0 - shorttypefactor)) * detailColor + (1.0 - parts.y) * textColor.xyz;\n"
 		"  textColor.xyz = parts.z * (uSockColor1.xyz * socktypefactor + uSockColor2.xyz * (1.0 - socktypefactor)) * detailColor  + (1.0 - parts.z) * textColor.xyz;\n"
@@ -634,22 +702,22 @@ namespace shaders
 		"  vec2 lc = vec2(shirtadress.y, shirtadress.z);\n"
 		"  float ll = texture2D(sTexture2, lc.xy ).x * shirtadress.x;\n"
 		"  textColor.xyz = ll * uShirtColor3.xyz * detailColor  + (1.0 - ll) * textColor.xyz;\n"
-		"  vec3 baseLit = textColor.xyz * ((diffuse + uAmbient) * uLightColor.xyz);\n"
+		"  vec3 baseLit = textColor.xyz * ((diffuse + ambientBoost) * uLightColor.xyz);\n"
 			// --- Shading normal shared by every material's PBR term ---
 		"  vec3 shadingNormal = normalize(vNormal);\n"
 		"  vec3 viewDir = -vEyeVector;\n"
 		"  if (dot(shadingNormal, viewDir) < 0.0) shadingNormal = -shadingNormal;\n" // mesh renders with culling disabled - make sure it always faces the viewer
 		"  vec3 lightDir = -uLightDir;\n"
 		"  float specMap = texture2D(sTexture7, vTextureCoord).x;\n" // per-pixel specular intensity, multiplies each material's base f0 below
-		"  vec3 shirtLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.65, 0.03 * specMap);\n"
-		"  vec3 shortLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.65, 0.03 * specMap);\n"
-		"  vec3 sockLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.70, 0.03 * specMap);\n"
-		"  vec3 shoeLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.35, 0.05 * specMap);\n"
+		"  vec3 shirtLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, ambientBoost, 0.65, 0.03 * specMap);\n"
+		"  vec3 shortLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, ambientBoost, 0.65, 0.03 * specMap);\n"
+		"  vec3 sockLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, ambientBoost, 0.70, 0.03 * specMap);\n"
+		"  vec3 shoeLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, ambientBoost, 0.35, 0.05 * specMap);\n"
 			// --- Skin keeps its own subsurface "wrap" diffuse term on top of the shared BRDF ---
 		"  float wrap = 0.4;\n"
 		"  float nDotLWrapped = clamp((dot(shadingNormal, lightDir) + wrap) / (1.0 + wrap), 0.0, 1.0);\n"
 		"  float nDotLSkin = max(dot(shadingNormal, lightDir), 0.0);\n"
-		"  vec3 skinLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, uAmbient, 0.35, 0.028 * specMap);\n"
+		"  vec3 skinLit = pbrLit(textColor.xyz, shadingNormal, viewDir, lightDir, uLightColor, ambientBoost, 0.35, 0.028 * specMap);\n"
 		"  skinLit += textColor.xyz * (nDotLWrapped - nDotLSkin) * uLightColor.xyz;\n" // extra soft wrap-around light skin gets that the shared BRDF's hard N.L cutoff doesn't
 		"  vec3 finalColor = baseLit;\n"
 		"  finalColor = mix(finalColor, shirtLit, parts.x);\n"
@@ -727,7 +795,8 @@ namespace shaders
 		"  float geoG = (nDotV / (nDotV * (1.0 - k) + k)) * (nDotL / (nDotL * (1.0 - k) + k));\n"
 		"  float fresnel = f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0);\n"
 		"  float spec = (ggxD * geoG * fresnel) / max(4.0 * nDotV * nDotL, 0.001);\n"
-		"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL + ambient) * lightColor);\n"
+			// ambient is a floor, not an add: at nDotL=1 this is always 1.0 regardless of ambient, so raising ambient only lifts the shadow side
+		"  vec3 diffuse = albedo * (1.0 - fresnel) * ((nDotL * (1.0 - ambient) + ambient) * lightColor);\n"
 		"  return diffuse + vec3(spec) * lightColor;\n"
 		"}\n"
 		"void main() {\n"
@@ -740,7 +809,8 @@ namespace shaders
 		"  vec3 V = -vEyeVector;\n"
 		"  if (dot(N, V) < 0.0) N = -N;\n" // mesh renders with culling disabled - keep N facing the viewer
 		"  vec3 L = -uLightDir;\n"
-		"  vec3 lit = pbrLit(textColor.xyz, N, V, L, uLightColor, uAmbient, 0.55, 0.05 * textColor.w);\n"
+			// diffuse's ambient term is a floor (see pbrLit), so it's safe to push this above uAmbient without touching the lit side
+		"  vec3 lit = pbrLit(textColor.xyz, N, V, L, uLightColor, min(uAmbient * 1.4, 0.9), 0.55, 0.05 * textColor.w);\n"
 		"  gl_FragColor = vec4(lit, textColor.w);\n"
 		"  gl_FragColor.xyz *= uScreenFactor;\n"
 		"}\n";
