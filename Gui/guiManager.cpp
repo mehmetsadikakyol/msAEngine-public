@@ -335,7 +335,13 @@ bool guiManager::onTouchDown(touchManager* tm)
 			if (isOnComponent(tm->mTouchPointX, tm->mTouchPointY, comp, &u, &v))
 			{
 			
+                // MSA fix try -> touchmanager ACTION_UP
+                if (tm->mPid < 0 || tm->mTouchPointX < 0)
+                    continue;
 
+                if (comp->mPressed || comp->mDown)
+                    continue;
+                
 				ret = true;
 				if (comp->mComponentType == baseComponent::TapButton)
 				{
@@ -436,13 +442,14 @@ bool guiManager::onTouchMove(touchManager* tm)
 			
 		if (comp->mVisible && comp->mEnabled && (!mPaused || comp->mEnabledOnPause))
 		{
-            // MSA fix try -> touchmanager ACTION_UP
-			if (comp->mPressed && comp->mPid == tm->mPid && tm->mPid >= 0)
+            
+			if (comp->mPressed && comp->mPid == tm->mPid)
 			{
 				ret = true;
 				for (int j = 0; j < 4; j ++)
 				{
-					if (tm->mPid == tm->mTouchPid[j] && tm->mMovePointX[j] >= 0)
+                    // MSA fix try -> touchmanager ACTION_UP
+					if (tm->mPid == tm->mTouchPid[j] && tm->mMovePointX[j] >= 0 && tm->mTouchPid[j] >= 0)
 					{
                       
 						float u,v;
